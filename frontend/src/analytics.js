@@ -19,3 +19,18 @@ export function trackClick(type, storeId, query = null) {
     // Stats must never get in the way of the user
   }
 }
+
+// One anonymous 'visit' per browser session (sessionStorage flag), for "Visitas por día" in the stats.
+// The stats page itself doesn't count. Also wakes up the API early, so the first search is faster.
+export function trackVisit() {
+  try {
+    if (window.location.hash === '#estadisticas' || sessionStorage.getItem('librosuy_visit')) return;
+    sessionStorage.setItem('librosuy_visit', '1');
+    const body = JSON.stringify({ type: 'visit' });
+    const url = `${API_URL}/api/events`;
+    if (navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: 'text/plain' }))) return;
+    fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'text/plain' }, keepalive: true }).catch(() => {});
+  } catch {
+    // Stats must never get in the way of the user
+  }
+}

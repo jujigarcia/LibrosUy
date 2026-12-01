@@ -29,6 +29,7 @@ export default function PrivacyPage() {
           <ul style={{ ...p, paddingLeft: '20px' }}>
             <li>los textos que se buscan y cuántos resultados hubo;</li>
             <li>los clics en «Consultar aquí» (WhatsApp) y «Ver en tienda», y a qué librería corresponden;</li>
+            <li>un aviso anónimo por cada visita (sesión del navegador), para contar cuántas visitas hay por día;</li>
             <li>visitas al sitio de forma agregada (cantidad de visitas, páginas, país y tipo de dispositivo), mediante Vercel Web Analytics.</li>
           </ul>
           <p style={p}>

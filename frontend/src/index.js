@@ -5,7 +5,11 @@ import App from './App';
 import StatsPage from './StatsPage';
 import PrivacyPage from './PrivacyPage';
 import FeedbackButton from './FeedbackButton';
+import { trackVisit } from './analytics';
 import './index.css';
+
+// Anonymous visit count for the stats page (once per browser session)
+trackVisit();
 
 // Secondary pages live under a hash so they work on any static host without server routes:
 //   /#estadisticas  -> private usage dashboard (needs the stats key)

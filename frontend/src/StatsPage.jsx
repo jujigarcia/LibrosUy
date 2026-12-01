@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Search, MessageCircle, ExternalLink, SearchX, Lock } from 'lucide-react';
+import { BarChart3, Search, MessageCircle, ExternalLink, SearchX, Lock, Users } from 'lucide-react';
 import { API_URL } from './analytics';
 
 // Private dashboard at /#estadisticas. Data comes from GET /api/stats, protected by STATS_KEY.
@@ -58,20 +58,96 @@ function RankTable({ title, rows, columns, empty }) {
   );
 }
 
-function DailyBars({ days }) {
-  const max = Math.max(1, ...days.map((d) => d.searches));
-  if (days.length === 0) return null;
+const VISITS_COLOR = '#e9d5ff';
+const SEARCHES_COLOR = '#9333ea';
+
+// "2026-12-01" -> Date at local midnight (avoids the UTC shift of new Date('2026-12-01'))
+const parseDay = (day) => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d); };
+const dayKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+// "Martes 17 de noviembre"
+const longDay = (day) => {
+  const text = parseDay(day).toLocaleDateString('es-UY', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+const shortDay = (day) => parseDay(day).toLocaleDateString('es-UY', { day: 'numeric', month: 'short' });
+
+// Visits and searches per day, every day of the period (days without data show as 0).
+// Hover (or tap, on phones) a day to see its numbers and the most searched terms.
+function DailyChart({ days, period }) {
+  const [active, setActive] = useState(null);
+  const byDay = Object.fromEntries(days.map((d) => [d.day, d]));
+  const series = [];
+  for (let i = period - 1; i >= 0; i -= 1) {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - i);
+    const key = dayKey(date);
+    series.push(byDay[key] || { day: key, visits: 0, searches: 0, whatsapp: 0, store: 0, top_queries: [] });
+  }
+  const max = Math.max(1, ...series.map((d) => Math.max(d.visits, d.searches)));
+  const current = active != null ? series[active] : null;
+  const leftPct = active != null ? ((active + 0.5) / series.length) * 100 : 0;
+
+  const legend = (color, label) => (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+      <span style={{ width: '10px', height: '10px', borderRadius: '3px', backgroundColor: color }} /> {label}
+    </span>
+  );
+
   return (
     <div style={card}>
-      <h3 style={{ margin: '0 0 12px 0', fontSize: '1.05rem', color: '#4c1d95' }}>Búsquedas por día</h3>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '3px', height: '140px' }}>
-        {days.map((d) => (
-          <div key={d.day} title={`${d.day}: ${d.searches} búsquedas, ${d.whatsapp} WhatsApp, ${d.store} tienda`}
-               style={{ flex: 1, minWidth: '4px', height: `${Math.max(2, (d.searches / max) * 100)}%`, backgroundColor: '#c084fc', borderRadius: '4px 4px 0 0' }} />
-        ))}
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+        <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#4c1d95' }}>Visitas y búsquedas por día</h3>
+        <div style={{ display: 'flex', gap: '14px', fontSize: '0.8rem', color: '#4b5563' }}>
+          {legend(VISITS_COLOR, 'Visitas')}
+          {legend(SEARCHES_COLOR, 'Búsquedas')}
+        </div>
       </div>
+
+      <div style={{ position: 'relative' }} onMouseLeave={() => setActive(null)}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: period > 60 ? '1px' : '3px', height: '170px', borderBottom: '1px solid #f3e8ff' }}>
+          {series.map((d, i) => (
+            <div
+              key={d.day}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => setActive(active === i ? null : i)}
+              style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: '1px', cursor: 'pointer',
+                       backgroundColor: active === i ? '#faf5ff' : 'transparent', borderRadius: '4px 4px 0 0' }}
+            >
+              <div style={{ flex: 1, maxWidth: '14px', height: `${(d.visits / max) * 100}%`, minHeight: d.visits ? '2px' : 0, backgroundColor: VISITS_COLOR, borderRadius: '3px 3px 0 0' }} />
+              <div style={{ flex: 1, maxWidth: '14px', height: `${(d.searches / max) * 100}%`, minHeight: d.searches ? '2px' : 0, backgroundColor: SEARCHES_COLOR, borderRadius: '3px 3px 0 0' }} />
+            </div>
+          ))}
+        </div>
+
+        {current && (
+          <div
+            role="tooltip"
+            style={{ position: 'absolute', top: '4px', left: `clamp(100px, ${leftPct}%, calc(100% - 100px))`, transform: 'translateX(-50%)', width: '200px',
+                     backgroundColor: '#1f2937', color: '#ffffff', borderRadius: '10px', padding: '10px 12px', fontSize: '0.8rem', lineHeight: 1.5,
+                     boxShadow: '0 8px 20px rgba(0,0,0,0.2)', pointerEvents: 'none', zIndex: 2 }}
+          >
+            <div style={{ fontWeight: 700, marginBottom: '4px' }}>{longDay(current.day)}</div>
+            <div>Visitas: <strong>{current.visits}</strong></div>
+            <div>Búsquedas: <strong>{current.searches}</strong></div>
+            <div>WhatsApp: <strong>{current.whatsapp}</strong> · Ver en tienda: <strong>{current.store}</strong></div>
+            {current.top_queries.length > 0 && (
+              <div style={{ marginTop: '6px', paddingTop: '6px', borderTop: '1px solid #374151' }}>
+                <div style={{ color: '#d8b4fe', fontWeight: 700 }}>Lo más buscado</div>
+                {current.top_queries.map((q) => (
+                  <div key={q.query} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{q.query}</span>
+                    <span style={{ fontVariantNumeric: 'tabular-nums' }}>{q.count}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#6b7280', marginTop: '6px' }}>
-        <span>{days[0].day}</span><span>{days[days.length - 1].day}</span>
+        <span>{shortDay(series[0].day)}</span><span>Hoy</span>
       </div>
     </div>
   );
@@ -160,8 +236,8 @@ export default function StatsPage() {
         </div>
 
         <p style={{ margin: 0, color: '#6b7280', fontSize: '0.88rem' }}>
-          Datos anónimos: solo qué se busca y qué librerías se contactan, sin datos personales.
-          Las visitas al sitio están en Vercel → Analytics.
+          Datos anónimos: visitas (una por sesión del navegador), qué se busca y qué librerías se contactan, sin datos personales.
+          Pasá el mouse (o tocá) un día del gráfico para ver el detalle. Más datos de visitas en Vercel → Analytics.
         </p>
 
         {error && <p style={{ margin: 0, color: '#b91c1c' }}>{error}</p>}
@@ -170,6 +246,7 @@ export default function StatsPage() {
         {t && (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))', gap: '12px' }}>
+              <Kpi Icon={Users} label="Visitas" value={t.visits ?? 0} hint="Una por sesión del navegador" />
               <Kpi Icon={Search} label="Búsquedas" value={t.searches} />
               <Kpi Icon={SearchX} label="Búsquedas sin stock" value={t.searches_without_stock}
                    hint={t.searches ? `${Math.round((t.searches_without_stock / t.searches) * 100)}% del total` : null} />
@@ -177,7 +254,7 @@ export default function StatsPage() {
               <Kpi Icon={ExternalLink} label="Visitas a tiendas" value={t.store_clicks} hint='Clics en "Ver en tienda"' />
             </div>
 
-            <DailyBars days={data.per_day} />
+            <DailyChart days={data.per_day} period={data.days} />
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))', gap: '12px' }}>
               <RankTable title="Contactos por librería" rows={data.per_store} empty="Todavía no hay clics."

@@ -70,7 +70,7 @@ CREATE INDEX ix_sync_logs_store_time ON sync_logs (bookstore_id, executed_at DES
 -- 5. EVENTS: uso anónimo del sitio (sin IP ni datos personales) para medir la utilidad
 CREATE TABLE events (
     event_id      BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    event_type    VARCHAR(30) NOT NULL,  -- 'search' | 'whatsapp_click' | 'store_click'
+    event_type    VARCHAR(30) NOT NULL,  -- 'search' | 'whatsapp_click' | 'store_click' | 'visit' (una por sesión)
     query         TEXT,                  -- texto buscado (normalizado a minúsculas)
     bookstore_id  INTEGER REFERENCES bookstores (bookstore_id) ON DELETE SET NULL,
     results_count INTEGER,               -- búsquedas: ejemplares en stock encontrados

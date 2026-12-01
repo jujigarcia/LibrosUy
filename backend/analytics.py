@@ -6,6 +6,7 @@ the number of results. No IP address, cookie, user agent or any personal data.
 - Searches are logged by the API itself after answering (see log_search).
 - Clicks on "Consultar aquí" (WhatsApp) and "Ver en tienda" arrive via POST /api/events,
   sent with navigator.sendBeacon from the frontend.
+- Visits: the frontend sends one 'visit' event per browser session (no store, no text).
 - GET /api/stats returns the dashboard data; it requires the STATS_KEY env var as header.
 """
 import hmac
@@ -21,6 +22,9 @@ logger = logging.getLogger("librosuy.analytics")
 router = APIRouter()
 
 CLICK_EVENTS = {"whatsapp_click", "store_click"}
+VISIT_EVENT = "visit"
+# Searched terms listed per day in the stats chart tooltip
+TOP_QUERIES_PER_DAY = 5
 MAX_QUERY_LENGTH = 200
 
 
@@ -38,10 +42,13 @@ def log_search(query: str, results_count: int):
 
 @router.post("/api/events", status_code=204)
 async def track_event(request: Request):
-    """Click events. Body is JSON sent as text/plain (sendBeacon avoids a CORS preflight)."""
+    """Click and visit events. Body is JSON sent as text/plain (sendBeacon avoids a CORS preflight)."""
     try:
         data = json.loads((await request.body())[:2000] or b"{}")
         event_type = data.get("type")
+        if event_type == VISIT_EVENT:
+            _insert_visit()
+            return
         store_id = int(data["store_id"]) if data.get("store_id") is not None else None
         query = (data.get("query") or "").strip().lower()[:MAX_QUERY_LENGTH] or None
     except (ValueError, TypeError, AttributeError):
@@ -57,6 +64,14 @@ async def track_event(request: Request):
             """, (event_type, query, store_id))
     except Exception as e:
         logger.warning("No se pudo registrar el evento: %s", e)
+
+
+def _insert_visit():
+    try:
+        with get_db_connection() as conn:
+            conn.execute("INSERT INTO events (event_type) VALUES ('visit')")
+    except Exception as e:
+        logger.warning("No se pudo registrar la visita: %s", e)
 
 
 @router.get("/api/stats")
@@ -77,13 +92,24 @@ def get_stats(days: int = 30, x_stats_key: str = Header(default="")):
         no_results = rows(f"""
             SELECT count(*) FROM events WHERE event_type = 'search' AND results_count = 0 AND {since}
         """, days)[0][0]
+        day_sql = "to_char(created_at AT TIME ZONE 'America/Montevideo', 'YYYY-MM-DD')"
         per_day = rows(f"""
-            SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'America/Montevideo'), 'YYYY-MM-DD') AS day,
+            SELECT {day_sql} AS day,
                    count(*) FILTER (WHERE event_type = 'search'),
                    count(*) FILTER (WHERE event_type = 'whatsapp_click'),
-                   count(*) FILTER (WHERE event_type = 'store_click')
+                   count(*) FILTER (WHERE event_type = 'store_click'),
+                   count(*) FILTER (WHERE event_type = 'visit')
             FROM events WHERE {since} GROUP BY 1 ORDER BY 1
         """, days)
+        # Most searched terms of each day (chart tooltip)
+        day_queries = rows(f"""
+            SELECT day, query, n FROM (
+                SELECT {day_sql} AS day, query, count(*) AS n,
+                       row_number() OVER (PARTITION BY {day_sql} ORDER BY count(*) DESC, query) AS rank
+                FROM events WHERE event_type = 'search' AND {since}
+                GROUP BY {day_sql}, query
+            ) ranked WHERE rank <= %s ORDER BY day, n DESC, query
+        """, days, TOP_QUERIES_PER_DAY)
         top_searches = rows(f"""
             SELECT query, count(*) FROM events
             WHERE event_type = 'search' AND {since} GROUP BY query ORDER BY 2 DESC, 1 LIMIT 20
@@ -105,12 +131,17 @@ def get_stats(days: int = 30, x_stats_key: str = Header(default="")):
     return {
         "days": days,
         "totals": {
+            "visits": totals.get(VISIT_EVENT, 0),
             "searches": totals.get("search", 0),
             "searches_without_stock": no_results,
             "whatsapp_clicks": totals.get("whatsapp_click", 0),
             "store_clicks": totals.get("store_click", 0),
         },
-        "per_day": [{"day": d, "searches": s, "whatsapp": w, "store": t} for d, s, w, t in per_day],
+        "per_day": [
+            {"day": d, "visits": v, "searches": s, "whatsapp": w, "store": t,
+             "top_queries": [{"query": q, "count": n} for qd, q, n in day_queries if qd == d]}
+            for d, s, w, t, v in per_day
+        ],
         "top_searches": [{"query": q, "count": c} for q, c in top_searches],
         "top_not_found": [{"query": q, "count": c} for q, c in top_not_found],
         "per_store": [{"store": n, "whatsapp": w, "store_clicks": t} for n, w, t in per_store],
