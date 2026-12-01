@@ -4,7 +4,7 @@
 
 CREATE EXTENSION IF NOT EXISTS unaccent;
 
-DROP TABLE IF EXISTS feedback, events, sync_logs, inventory_stock, books, bookstores CASCADE;
+DROP TABLE IF EXISTS store_discounts, feedback, events, sync_logs, inventory_stock, books, bookstores CASCADE;
 
 -- 1. BOOKSTORES: librerías y cómo se sincroniza su stock
 CREATE TABLE bookstores (
@@ -88,6 +88,18 @@ CREATE TABLE feedback (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- 7. STORE_DISCOUNTS: bancos/tarjetas con descuento en cada librería (se muestra "Descuento con X").
+--    'auto': lo carga backend/scrape_discounts.py desde las páginas de beneficios de los bancos (semanal).
+--    'manual': cargado a mano (bancos cuyas páginas no se pueden leer); revisar cada tanto.
+CREATE TABLE store_discounts (
+    bookstore_id INTEGER NOT NULL REFERENCES bookstores (bookstore_id) ON DELETE CASCADE,
+    bank         VARCHAR(40) NOT NULL,          -- 'Itaú', 'Santander', 'Scotiabank', 'BBVA', 'OCA', 'BROU'
+    source       VARCHAR(10) NOT NULL DEFAULT 'auto',
+    source_url   TEXT,
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (bookstore_id, bank)
+);
+
 -- LAS 29 LIBRERÍAS (IDs fijos: el frontend y "Mi Lista" los usan)
 INSERT INTO bookstores (bookstore_id, name, website, whatsapp, instagram, specialty, address, department,
                         latitude, longitude, ingestion_method, sync_frequency, featured, is_active)
@@ -123,3 +135,11 @@ OVERRIDING SYSTEM VALUE VALUES
 (29, 'Librería Montevideo', 'libreriamontevideo.com', NULL, NULL, 'Catálogo General, Historia, Nacionales', 'Montevideo', 'Montevideo', -34.905500, -56.191500, 'web_scraper', 'twice_weekly', false, true);
 
 SELECT setval(pg_get_serial_sequence('bookstores', 'bookstore_id'), (SELECT max(bookstore_id) FROM bookstores));
+
+-- Descuentos cargados a mano (BBVA y OCA: sus páginas de beneficios no se pueden leer automáticamente).
+-- Revisar cada tanto. Los de Santander, Scotiabank e Itaú los carga backend/scrape_discounts.py.
+INSERT INTO store_discounts (bookstore_id, bank, source)
+SELECT s.bookstore_id, d.bank, 'manual'
+FROM (VALUES ('Sitio del Lector', 'BBVA'), ('Isadora Libros', 'BBVA'), ('Librería Puro Verso', 'BBVA'),
+             ('Libros Del Paso', 'OCA'), ('Librería Ofipando', 'OCA')) AS d (name, bank)
+JOIN bookstores s ON s.name = d.name;

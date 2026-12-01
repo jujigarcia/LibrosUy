@@ -84,6 +84,10 @@ app.add_middleware(
 #   verified      -> synced (scraper or sheet) in the last 14 days
 #   pending_sheet -> store without e-commerce whose stock sheet we don't have yet
 #   unverified    -> has a website but its stock can't be read (blocked, no catalog, ...)
+# Banks/cards with a discount at the store (store_discounts, see scrape_discounts.py)
+DISCOUNTS_SQL = ("COALESCE((SELECT array_agg(d.bank ORDER BY d.bank) FROM store_discounts d "
+                 "WHERE d.bookstore_id = s.bookstore_id), '{}')")
+
 STOCK_SOURCE_SQL = """
     CASE
         WHEN EXISTS (SELECT 1 FROM sync_logs l
@@ -232,7 +236,7 @@ def get_stores():
         cursor.execute(f"""
             SELECT s.bookstore_id, s.name, s.website, s.specialty, s.address, s.department,
                    s.latitude, s.longitude, s.ingestion_method, s.sync_frequency, s.featured, s.whatsapp,
-                   s.instagram, {STOCK_SOURCE_SQL} AS stock_source
+                   s.instagram, {STOCK_SOURCE_SQL} AS stock_source, {DISCOUNTS_SQL} AS discounts
             FROM bookstores s
             WHERE s.is_active
             ORDER BY s.featured DESC, s.name ASC
@@ -254,7 +258,8 @@ def get_stores():
                 "featured": bool(row[10]),
                 "whatsapp": row[11],
                 "instagram": row[12],
-                "stock_source": row[13]
+                "stock_source": row[13],
+                "discounts": row[14]
             }
             for row in rows
         ]
@@ -283,10 +288,10 @@ def search_book(title: str, background_tasks: BackgroundTasks = None):
         like_pattern = f"%{escape_like(query)}%"
 
         # 1. Check direct stock in SQL database
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT b.title, b.author, b.isbn, s.name, s.address, s.department, s.website,
                    i.price_uyu, i.stock_quantity, i.condition, i.product_url,
-                   s.bookstore_id, s.whatsapp, b.cover_url
+                   s.bookstore_id, s.whatsapp, b.cover_url, {DISCOUNTS_SQL} AS discounts
             FROM inventory_stock i
             JOIN books b ON i.book_id = b.book_id
             JOIN bookstores s ON i.bookstore_id = s.bookstore_id
@@ -315,6 +320,7 @@ def search_book(title: str, background_tasks: BackgroundTasks = None):
                 "whatsapp": r[12],
                 # Cover from the store's own listing: the edition it actually sells
                 "cover_url": r[13],
+                "discounts": r[14],
                 # Scrapers only store peso prices today (dollar prices are skipped); the field
                 # lets the UI show "U$D" once dollar prices are kept
                 "currency": "UYU"
@@ -371,7 +377,8 @@ def search_book(title: str, background_tasks: BackgroundTasks = None):
         cursor.execute(f"""
             SELECT * FROM (
                 SELECT s.bookstore_id, s.name, s.website, s.specialty, s.address, s.department,
-                       s.featured, s.whatsapp, s.instagram, {STOCK_SOURCE_SQL} AS stock_source
+                       s.featured, s.whatsapp, s.instagram, {STOCK_SOURCE_SQL} AS stock_source,
+                       {DISCOUNTS_SQL} AS discounts
                 FROM bookstores s
                 WHERE s.is_active AND ({conditions})
             ) r
@@ -389,7 +396,8 @@ def search_book(title: str, background_tasks: BackgroundTasks = None):
                 "featured": bool(r[6]),
                 "whatsapp": r[7],
                 "instagram": r[8],
-                "stock_source": r[9]
+                "stock_source": r[9],
+                "discounts": r[10]
             }
             for r in cursor.fetchall()
         ]

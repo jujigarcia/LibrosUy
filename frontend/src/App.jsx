@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search, MapPin, Globe, BookOpen, Bookmark, Trash2, RefreshCw, Clock, Instagram, Info, Home, ExternalLink } from 'lucide-react';
+import { Search, MapPin, Globe, BookOpen, Bookmark, Trash2, RefreshCw, Clock, Instagram, Info, Home, ExternalLink, CreditCard } from 'lucide-react';
 import StoreMap from './StoreMap';
 import { trackClick } from './analytics';
 
@@ -115,6 +115,31 @@ function WhatsAppIcon({ size = 16 }) {
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
       <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z" />
     </svg>
+  );
+}
+
+// "Descuento con Santander" / "Descuento con BBVA y Scotiabank": banks with a card discount at the
+// store (no percentage: it changes often and depends on the card). Data: store_discounts.
+function DiscountNote({ banks }) {
+  if (!banks || banks.length === 0) return null;
+  const names = banks.length === 1 ? banks[0] : `${banks.slice(0, -1).join(', ')} y ${banks[banks.length - 1]}`;
+  return (
+    <p
+      title="Puede tener errores: confirmalo con la librería antes de pagar"
+      style={{ display: 'flex', alignItems: 'center', gap: '7px', margin: '3px 0', fontSize: '0.8rem', color: '#15803d', fontWeight: 600 }}
+    >
+      <CreditCard size={14} color="#16a34a" style={{ flexShrink: 0 }} /> Descuento con {names}*
+    </p>
+  );
+}
+
+// Footnote under any list that shows "Descuento con X*" (data from bank pages and third parties)
+function DiscountDisclaimer({ items }) {
+  if (!(items || []).some((item) => item.discounts && item.discounts.length > 0)) return null;
+  return (
+    <p style={{ margin: '14px 0 0 0', fontSize: '0.75rem', color: '#6b7280', lineHeight: 1.45 }}>
+      * Los descuentos con tarjeta pueden tener errores o haber cambiado. Confirmalos con la librería antes de pagar.
+    </p>
   );
 }
 
@@ -383,6 +408,8 @@ export default function App() {
               </a>
             </p>
           )}
+
+          <DiscountNote banks={store.discounts} />
         </div>
 
         {/* Genres as plain text (not pill-shaped, so they don't look clickable), always one
@@ -634,6 +661,7 @@ export default function App() {
               <div style={storeGrid}>
                 {filteredStores.map((store) => renderStoreCard(store))}
               </div>
+              <DiscountDisclaimer items={filteredStores} />
             </div>
           )}
 
@@ -813,6 +841,7 @@ export default function App() {
                               <p style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', margin: '2px 0 0 0', fontSize: '0.8rem', color: '#6b7280' }}>
                                 <MapPin size={13} color="#c084fc" style={{ flexShrink: 0, marginTop: '2px' }} /> {offer.address} ({offer.department})
                               </p>
+                              <DiscountNote banks={offer.discounts} />
                             </div>
 
                             {/* Footer always at the bottom; "Ver en tienda" always bottom-right */}
@@ -842,6 +871,7 @@ export default function App() {
                         Por ahora no encontramos ejemplares en stock, pero las librerías de abajo podrían conseguirlo por encargo.
                       </p>
                     )}
+                    <DiscountDisclaimer items={searchResult.in_stock_offers} />
                   </div>
 
                   {/* 2. Recommended Bookstores by Genre (genre chips filter the list) */}
@@ -904,6 +934,7 @@ export default function App() {
                     <div style={storeGrid}>
                       {recs.map((store) => renderStoreCard(store, searchResult.query))}
                     </div>
+                    <DiscountDisclaimer items={recs} />
                   </div>
                     );
                   })()}
@@ -961,6 +992,7 @@ export default function App() {
                   <div style={storeGrid}>
                     {savedStoresList.map((store) => renderStoreCard(store))}
                   </div>
+                  <DiscountDisclaimer items={savedStoresList} />
                 </div>
               )}
             </div>
