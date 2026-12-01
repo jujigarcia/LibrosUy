@@ -13,7 +13,7 @@ export default function PrivacyPage() {
         <h1 style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '1.6rem', color: '#4c1d95', margin: '0 0 6px 0' }}>
           <ShieldCheck size={26} /> Privacidad
         </h1>
-        <p style={{ ...p, color: '#6b7280', fontSize: '0.9rem' }}>Última actualización: noviembre de 2026</p>
+        <p style={{ ...p, color: '#6b7280', fontSize: '0.9rem' }}>Última actualización: diciembre de 2026</p>
 
         <div style={section}>
           <h2 style={h2}>Qué es LibrosUy</h2>
@@ -48,6 +48,14 @@ export default function PrivacyPage() {
           <h2 style={h2}>Tu lista de librerías</h2>
           <p style={p}>
             Las librerías que guardás en «Mi Lista» quedan solo en tu navegador (almacenamiento local). No se envían a nuestros servidores.
+          </p>
+        </div>
+
+        <div style={section}>
+          <h2 style={h2}>Tu ubicación</h2>
+          <p style={p}>
+            Si elegís ordenar los resultados por «Más cerca», tu navegador te pide permiso para usar tu ubicación. La usamos solo en tu
+            dispositivo para calcular la distancia a cada librería: no se envía a nuestros servidores ni se guarda.
           </p>
         </div>
 

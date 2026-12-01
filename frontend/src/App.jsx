@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search, MapPin, Globe, BookOpen, Bookmark, Trash2, RefreshCw, Clock, Instagram, Info, Home, ExternalLink, CreditCard } from 'lucide-react';
+import { Search, MapPin, Globe, BookOpen, Bookmark, Trash2, RefreshCw, Clock, Instagram, Info, Home, ExternalLink, CreditCard, LocateFixed } from 'lucide-react';
 import StoreMap from './StoreMap';
 import { trackClick } from './analytics';
 
@@ -206,6 +206,40 @@ function useIsMobile() {
 }
 
 // Same min/max column width everywhere; min(...) keeps a single column on narrow phones
+// Straight-line distance in km between two points (haversine)
+function distanceKm(lat1, lon1, lat2, lon2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const a = Math.sin(toRad(lat2 - lat1) / 2) ** 2
+    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(toRad(lon2 - lon1) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(a));
+}
+
+// "a 800 m", "a 3,4 km", "a 112 km"
+const formatDistance = (km) => (km < 1
+  ? `a ${Math.max(100, Math.round(km * 10) * 100)} m`
+  : `a ${km.toLocaleString('es-UY', { maximumFractionDigits: km < 10 ? 1 : 0 })} km`);
+
+// Small toggle chip used by the search-results toolbar (sort + card discount filter)
+function ChipButton({ active, onClick, children, title }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      title={title}
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: 0, whiteSpace: 'nowrap',
+        backgroundColor: active ? '#7e22ce' : '#ffffff',
+        color: active ? '#ffffff' : '#6b21a8',
+        border: `1px solid ${active ? '#7e22ce' : '#e9d5ff'}`,
+        borderRadius: '9999px', padding: '7px 13px', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer'
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
 const CARD_GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))', gap: '20px' };
 
 function WhatsAppButton({ number, message, small = false, onClick }) {
@@ -258,6 +292,12 @@ export default function App() {
   const [searchResult, setSearchResult] = useState(null);
   // Genre chip selected in the results to narrow the recommended stores (null = all)
   const [genreFilter, setGenreFilter] = useState(null);
+  // Search results only: sort ('price' | 'distance') and card discount filter (bank name or null)
+  const [sortBy, setSortBy] = useState('price');
+  const [bankFilter, setBankFilter] = useState(null);
+  // The person's location: asked only when they pick "Más cerca"; stays in the browser, never sent
+  const [userLocation, setUserLocation] = useState(null);
+  const [locationStatus, setLocationStatus] = useState('idle'); // idle | locating | error
 
   // Saved Stores (Mi Lista) persisted in localStorage
   const [savedStoreIds, setSavedStoreIds] = useState(() => {
@@ -303,6 +343,7 @@ export default function App() {
     setBookQuery(q);
     setBookSearchLoading(true);
     setGenreFilter(null);
+    setBankFilter(null);
 
     try {
       const res = await fetch(`${API_URL}/api/search?title=${encodeURIComponent(q)}`);
@@ -341,11 +382,49 @@ export default function App() {
 
   const savedStoresList = stores.filter((s) => savedStoreIds.includes(s.id));
 
+  // Distance from the person to a store (null without location or store coordinates)
+  const storesById = Object.fromEntries(stores.map((s) => [s.id, s]));
+  const storeDistance = (storeId) => {
+    const store = storesById[storeId];
+    if (!userLocation || !store || store.latitude == null || store.longitude == null) return null;
+    return distanceKm(userLocation.lat, userLocation.lng, store.latitude, store.longitude);
+  };
+  const byDistance = (idA, idB) => (storeDistance(idA) ?? Infinity) - (storeDistance(idB) ?? Infinity);
+
+  // Search results: card discount filter + sort (by price, as the API returns them, or by distance)
+  const hasBank = (item) => !bankFilter || (item.discounts || []).includes(bankFilter);
+  const allOffers = searchResult?.in_stock_offers || [];
+  // Every bank with a discount at any store (not only the ones in this search), so the
+  // options are always the same; a bank with no matches shows an empty-list message
+  const banksInResults = [...new Set(
+    [...stores, ...allOffers, ...(searchResult?.recommended_stores || [])].flatMap((item) => item.discounts || [])
+  )].sort((a, b) => a.localeCompare(b, 'es'));
+  const offers = allOffers.filter(hasBank);
+  if (sortBy === 'distance') {
+    offers.sort((a, b) => byDistance(a.store_id, b.store_id) || (a.price_uyu ?? Infinity) - (b.price_uyu ?? Infinity));
+  }
+
+  const sortByDistance = () => {
+    if (userLocation) { setSortBy('distance'); return; }
+    if (!navigator.geolocation) { setLocationStatus('error'); return; }
+    setLocationStatus('locating');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setLocationStatus('idle');
+        setSortBy('distance');
+      },
+      () => setLocationStatus('error'),
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60 * 1000 }
+    );
+  };
+
   // Store card grid: tighter on phones so more stores fit on screen
   const storeGrid = isMobile ? { ...CARD_GRID, gap: '12px' } : CARD_GRID;
 
   // bookQuery: when the card is shown as a search recommendation, the message asks for that book
-  const renderStoreCard = (store, bookQuery = null) => {
+  // distance: km from the person (search results sorted by "Más cerca")
+  const renderStoreCard = (store, bookQuery = null, distance = null) => {
     const isSaved = savedStoreIds.includes(store.id);
     const whatsappMessage = bookQuery
       ? `¡Hola ${store.name}! Estoy buscando el libro "${bookQuery}" y los encontré en LibrosUy. ¿Lo tienen o podrían conseguirlo por encargo?`
@@ -389,6 +468,7 @@ export default function App() {
 
           <p style={{ display: 'flex', alignItems: 'center', gap: '7px', margin: '3px 0', fontSize: '0.84rem', color: '#6b7280' }}>
             <MapPin size={14} color="#c084fc" style={{ flexShrink: 0 }} /> {store.address} ({store.department})
+            {distance != null && <span style={{ color: '#7e22ce', fontWeight: 600, whiteSpace: 'nowrap' }}>· {formatDistance(distance)}</span>}
           </p>
 
           {store.website ? (
@@ -796,14 +876,41 @@ export default function App() {
                     </div>
                   )}
 
+                  {/* Toolbar: sort (price / distance) and card discount filter; applies to both lists below */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '22px' }}>
+                    <div className={isMobile ? 'scroll-row' : undefined} style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: isMobile ? 'nowrap' : 'wrap', margin: isMobile ? '0 -16px' : 0, padding: isMobile ? '2px 16px' : 0 }}>
+                      <span style={{ fontSize: '0.8rem', color: '#6b7280', fontWeight: 600, marginRight: '2px', flexShrink: 0 }}>Ordenar:</span>
+                      <ChipButton active={sortBy === 'price'} onClick={() => setSortBy('price')}>Menor precio</ChipButton>
+                      <ChipButton active={sortBy === 'distance'} onClick={sortByDistance} title="Usa tu ubicación solo en este dispositivo: no la guardamos">
+                        <LocateFixed size={14} /> {locationStatus === 'locating' ? 'Buscando tu ubicación…' : 'Más cerca'}
+                      </ChipButton>
+                    </div>
+                    {locationStatus === 'error' && (
+                      <p role="alert" style={{ margin: 0, fontSize: '0.8rem', color: '#b91c1c' }}>
+                        No pudimos acceder a tu ubicación. Habilitala para este sitio en los ajustes del navegador y probá de nuevo.
+                      </p>
+                    )}
+                    {banksInResults.length > 0 && (
+                      <div className={isMobile ? 'scroll-row' : undefined} style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: isMobile ? 'nowrap' : 'wrap', margin: isMobile ? '0 -16px' : 0, padding: isMobile ? '2px 16px' : 0 }}>
+                        <span style={{ fontSize: '0.8rem', color: '#6b7280', fontWeight: 600, marginRight: '2px', flexShrink: 0 }}>Descuento con:</span>
+                        {banksInResults.map((bank) => (
+                          <ChipButton key={bank} active={bankFilter === bank} onClick={() => setBankFilter(bankFilter === bank ? null : bank)}
+                                      title={bankFilter === bank ? 'Quitar filtro' : `Ver solo librerías con descuento con ${bank}`}>
+                            <CreditCard size={14} /> {bank}{bankFilter === bank && <span aria-hidden="true">✕</span>}
+                          </ChipButton>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   {/* 1. In-Stock Offers from SQL inventory_stock */}
                   <div style={{ marginBottom: '32px' }}>
                     <h3 style={{ fontSize: isMobile ? '1.15rem' : '1.3rem', fontWeight: 800, color: '#4c1d95', marginBottom: '12px' }}>
-                      Ejemplares en stock confirmado ({searchResult.in_stock_offers?.length || 0})
+                      Ejemplares en stock confirmado ({offers.length})
                     </h3>
-                    {searchResult.in_stock_offers && searchResult.in_stock_offers.length > 0 ? (
+                    {offers.length > 0 ? (
                       <div style={{ ...CARD_GRID, gap: '16px' }}>
-                        {searchResult.in_stock_offers.map((offer, idx) => (
+                        {offers.map((offer, idx) => (
                           <div key={idx} style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '2px solid #c084fc', padding: isMobile ? '18px' : '20px', display: 'flex', flexDirection: 'column' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
                               {/* Cover from the store's own listing = the edition that store sells */}
@@ -839,7 +946,13 @@ export default function App() {
                             <div style={{ minWidth: 0 }}>
                               <strong style={{ fontSize: '0.92rem', color: '#374151' }}>{offer.store_name}</strong>
                               <p style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', margin: '2px 0 0 0', fontSize: '0.8rem', color: '#6b7280' }}>
-                                <MapPin size={13} color="#c084fc" style={{ flexShrink: 0, marginTop: '2px' }} /> {offer.address} ({offer.department})
+                                <MapPin size={13} color="#c084fc" style={{ flexShrink: 0, marginTop: '2px' }} />
+                                <span>
+                                  {offer.address} ({offer.department})
+                                  {sortBy === 'distance' && storeDistance(offer.store_id) != null && (
+                                    <span style={{ color: '#7e22ce', fontWeight: 600, whiteSpace: 'nowrap' }}> · {formatDistance(storeDistance(offer.store_id))}</span>
+                                  )}
+                                </span>
                               </p>
                               <DiscountNote banks={offer.discounts} />
                             </div>
@@ -868,16 +981,19 @@ export default function App() {
                       </div>
                     ) : (
                       <p style={{ color: '#6b7280', backgroundColor: '#ffffff', padding: '16px 20px', borderRadius: '12px', border: '1px solid #e5e7eb' }}>
-                        Por ahora no encontramos ejemplares en stock, pero las librerías de abajo podrían conseguirlo por encargo.
+                        {bankFilter && allOffers.length > 0
+                          ? `Ningún ejemplar en stock en librerías con descuento con ${bankFilter}.`
+                          : 'Por ahora no encontramos ejemplares en stock, pero las librerías de abajo podrían conseguirlo por encargo.'}
                       </p>
                     )}
-                    <DiscountDisclaimer items={searchResult.in_stock_offers} />
+                    <DiscountDisclaimer items={offers} />
                   </div>
 
                   {/* 2. Recommended Bookstores by Genre (genre chips filter the list) */}
                   {(() => {
                     const allRecs = searchResult.recommended_stores || [];
-                    const recs = genreFilter ? allRecs.filter((s) => storeMatchesGenre(s, genreFilter)) : allRecs;
+                    const recs = (genreFilter ? allRecs.filter((s) => storeMatchesGenre(s, genreFilter)) : allRecs).filter(hasBank);
+                    if (sortBy === 'distance') recs.sort((a, b) => byDistance(a.id, b.id));
                     return (
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '16px' }}>
@@ -931,8 +1047,13 @@ export default function App() {
                       );
                     })()}
 
+                    {recs.length === 0 && bankFilter && (
+                      <p style={{ color: '#6b7280', backgroundColor: '#ffffff', padding: '16px 20px', borderRadius: '12px', border: '1px solid #e5e7eb', margin: 0 }}>
+                        Ninguna de estas librerías tiene descuento con {bankFilter}.
+                      </p>
+                    )}
                     <div style={storeGrid}>
-                      {recs.map((store) => renderStoreCard(store, searchResult.query))}
+                      {recs.map((store) => renderStoreCard(store, searchResult.query, sortBy === 'distance' ? storeDistance(store.id) : null))}
                     </div>
                     <DiscountDisclaimer items={recs} />
                   </div>
