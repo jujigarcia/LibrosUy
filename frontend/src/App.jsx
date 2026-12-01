@@ -92,6 +92,24 @@ const STOCK_NOTICES = {
 };
 
 // Official WhatsApp glyph (Simple Icons, CC0)
+// LibrosUy's Instagram account, shown at the right of the header
+const INSTAGRAM_URL = 'https://www.instagram.com/librosuy__/';
+
+function InstagramLink({ isMobile }) {
+  return (
+    <a
+      href={INSTAGRAM_URL}
+      target="_blank"
+      rel="noreferrer"
+      aria-label="Instagram de LibrosUy"
+      title="Seguinos en Instagram"
+      style={{ display: 'flex', alignItems: 'center', color: '#374151', padding: isMobile ? '6px' : 0 }}
+    >
+      <Instagram size={22} strokeWidth={1.8} />
+    </a>
+  );
+}
+
 function WhatsAppIcon({ size = 16 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
@@ -429,7 +447,7 @@ export default function App() {
 
           {/* Desktop: top navigation. Phones use the bottom tab bar below */}
           {!isMobile && (
-          <nav style={{ display: 'flex', gap: '32px' }}>
+          <nav style={{ display: 'flex', alignItems: 'center', gap: '32px' }}>
             <button
               onClick={() => setActiveTab('explore')}
               style={{
@@ -472,8 +490,10 @@ export default function App() {
             >
               Mi Lista
             </button>
+            <InstagramLink isMobile={false} />
           </nav>
           )}
+          {isMobile && <InstagramLink isMobile />}
         </div>
       </header>
 
